@@ -1,19 +1,51 @@
 services:
-  rabbitmq:
+
+  # ============================================
+  #  RABBITMQ CLUSTER (2 nodos - EFT requiere cluster)
+  # ============================================
+  rabbitmq-1:
     image: rabbitmq:3.13-management
-    container_name: rabbitmq-pedidos360
-    hostname: rabbitmq-host
+    container_name: rabbitmq-1
+    hostname: rabbitmq-1
     ports:
       - "5672:5672"
       - "15672:15672"
       - "15692:15692"
     environment:
+      RABBITMQ_ERLANG_COOKIE: 'SWQOKODSQALRPCLNMEQG'
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-guest}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:-guest}
+      RABBITMQ_DEFAULT_VHOST: /
     volumes:
-      - rabbitmq_data:/var/lib/rabbitmq
+      - rabbitmq1_data:/var/lib/rabbitmq
     networks:
       - pedidos360-network
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+  rabbitmq-2:
+    image: rabbitmq:3.13-management
+    container_name: rabbitmq-2
+    hostname: rabbitmq-2
+    ports:
+      - "5673:5672"
+      - "15673:15672"
+    environment:
+      RABBITMQ_ERLANG_COOKIE: 'SWQOKODSQALRPCLNMEQG'
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-guest}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:-guest}
+      RABBITMQ_DEFAULT_VHOST: /
+    volumes:
+      - rabbitmq2_data:/var/lib/rabbitmq
+    networks:
+      - pedidos360-network
+    depends_on:
+      rabbitmq-1:
+        condition: service_healthy
 
   mysql:
     image: mysql:8.0
@@ -50,7 +82,7 @@ services:
       - '--config.file=/etc/prometheus/prometheus.yml'
       - '--storage.tsdb.path=/prometheus'
     depends_on:
-      - rabbitmq
+      - rabbitmq-1
     networks:
       - pedidos360-network
 
@@ -70,22 +102,25 @@ services:
       - pedidos360-network
 
   # ============================================
-  #  KAFKA CLUSTER (EP5/EP6)
+  #  ZOOKEEPER ENSEMBLE (3 nodos - EFT requiere ensemble)
   # ============================================
-  
-  zookeeper:
+  zookeeper-1:
     image: confluentinc/cp-zookeeper:7.5.0
-    container_name: zookeeper-pedidos360
+    container_name: zookeeper-1
     ports:
       - "2181:2181"
     environment:
+      ZOOKEEPER_SERVER_ID: 1
       ZOOKEEPER_CLIENT_PORT: 2181
       ZOOKEEPER_TICK_TIME: 2000
+      ZOOKEEPER_INIT_LIMIT: 10
+      ZOOKEEPER_SYNC_LIMIT: 5
+      ZOOKEEPER_SERVERS: zookeeper-1:2888:3888;zookeeper-2:2888:3888;zookeeper-3:2888:3888
       KAFKA_HEAP_OPTS: "-Xmx256M -Xms128M"
     mem_limit: 350m
     volumes:
-      - zookeeper_data:/var/lib/zookeeper/data
-      - zookeeper_logs:/var/lib/zookeeper/log
+      - zookeeper1_data:/var/lib/zookeeper/data
+      - zookeeper1_logs:/var/lib/zookeeper/log
     networks:
       - pedidos360-network
     healthcheck:
@@ -94,18 +129,75 @@ services:
       timeout: 5s
       retries: 5
 
+  zookeeper-2:
+    image: confluentinc/cp-zookeeper:7.5.0
+    container_name: zookeeper-2
+    ports:
+      - "2182:2181"
+    environment:
+      ZOOKEEPER_SERVER_ID: 2
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+      ZOOKEEPER_INIT_LIMIT: 10
+      ZOOKEEPER_SYNC_LIMIT: 5
+      ZOOKEEPER_SERVERS: zookeeper-1:2888:3888;zookeeper-2:2888:3888;zookeeper-3:2888:3888
+      KAFKA_HEAP_OPTS: "-Xmx256M -Xms128M"
+    mem_limit: 350m
+    volumes:
+      - zookeeper2_data:/var/lib/zookeeper/data
+      - zookeeper2_logs:/var/lib/zookeeper/log
+    networks:
+      - pedidos360-network
+    healthcheck:
+      test: ["CMD-SHELL", "echo stat | nc localhost 2181"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  zookeeper-3:
+    image: confluentinc/cp-zookeeper:7.5.0
+    container_name: zookeeper-3
+    ports:
+      - "2183:2181"
+    environment:
+      ZOOKEEPER_SERVER_ID: 3
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+      ZOOKEEPER_INIT_LIMIT: 10
+      ZOOKEEPER_SYNC_LIMIT: 5
+      ZOOKEEPER_SERVERS: zookeeper-1:2888:3888;zookeeper-2:2888:3888;zookeeper-3:2888:3888
+      KAFKA_HEAP_OPTS: "-Xmx256M -Xms128M"
+    mem_limit: 350m
+    volumes:
+      - zookeeper3_data:/var/lib/zookeeper/data
+      - zookeeper3_logs:/var/lib/zookeeper/log
+    networks:
+      - pedidos360-network
+    healthcheck:
+      test: ["CMD-SHELL", "echo stat | nc localhost 2181"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ============================================
+  #  KAFKA CLUSTER (3 brokers)
+  # ============================================
   kafka-broker-1:
     image: confluentinc/cp-kafka:7.5.0
     container_name: kafka-broker-1
     depends_on:
-      zookeeper:
+      zookeeper-1:
+        condition: service_healthy
+      zookeeper-2:
+        condition: service_healthy
+      zookeeper-3:
         condition: service_healthy
     ports:
       - "9092:9092"
       - "19092:19092"
     environment:
       KAFKA_BROKER_ID: 1
-      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper-1:2181,zookeeper-2:2181,zookeeper-3:2181
       KAFKA_LISTENERS: PLAINTEXT://kafka-broker-1:9092,PLAINTEXT_HOST://0.0.0.0:19092
       KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-broker-1:9092,PLAINTEXT_HOST://localhost:19092
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
@@ -128,24 +220,28 @@ services:
     networks:
       - pedidos360-network
     healthcheck:
-      test: ["CMD-SHELL", "timeout 2 bash -c '</dev/tcp/localhost/9092' || exit 1"]
-      interval: 10s
-      timeout: 5s
+      test: ["CMD-SHELL", "kafka-broker-api-versions --bootstrap-server localhost:9092 > /dev/null 2>&1 || exit 1"]
+      interval: 15s
+      timeout: 10s
       retries: 10
-      start_period: 30s
+      start_period: 60s
 
   kafka-broker-2:
     image: confluentinc/cp-kafka:7.5.0
     container_name: kafka-broker-2
     depends_on:
-      zookeeper:
+      zookeeper-1:
+        condition: service_healthy
+      zookeeper-2:
+        condition: service_healthy
+      zookeeper-3:
         condition: service_healthy
     ports:
       - "9093:9093"
       - "19093:19093"
     environment:
       KAFKA_BROKER_ID: 2
-      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper-1:2181,zookeeper-2:2181,zookeeper-3:2181
       KAFKA_LISTENERS: PLAINTEXT://kafka-broker-2:9093,PLAINTEXT_HOST://0.0.0.0:19093
       KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-broker-2:9093,PLAINTEXT_HOST://localhost:19093
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
@@ -168,24 +264,28 @@ services:
     networks:
       - pedidos360-network
     healthcheck:
-      test: ["CMD-SHELL", "timeout 2 bash -c '</dev/tcp/localhost/9093' || exit 1"]
-      interval: 10s
-      timeout: 5s
+      test: ["CMD-SHELL", "kafka-broker-api-versions --bootstrap-server localhost:9093 > /dev/null 2>&1 || exit 1"]
+      interval: 15s
+      timeout: 10s
       retries: 10
-      start_period: 30s
+      start_period: 60s
 
   kafka-broker-3:
     image: confluentinc/cp-kafka:7.5.0
     container_name: kafka-broker-3
     depends_on:
-      zookeeper:
+      zookeeper-1:
+        condition: service_healthy
+      zookeeper-2:
+        condition: service_healthy
+      zookeeper-3:
         condition: service_healthy
     ports:
       - "9094:9094"
       - "19094:19094"
     environment:
       KAFKA_BROKER_ID: 3
-      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper-1:2181,zookeeper-2:2181,zookeeper-3:2181
       KAFKA_LISTENERS: PLAINTEXT://kafka-broker-3:9094,PLAINTEXT_HOST://0.0.0.0:19094
       KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-broker-3:9094,PLAINTEXT_HOST://localhost:19094
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
@@ -208,11 +308,11 @@ services:
     networks:
       - pedidos360-network
     healthcheck:
-      test: ["CMD-SHELL", "timeout 2 bash -c '</dev/tcp/localhost/9094' || exit 1"]
-      interval: 10s
-      timeout: 5s
+      test: ["CMD-SHELL", "kafka-broker-api-versions --bootstrap-server localhost:9094 > /dev/null 2>&1 || exit 1"]
+      interval: 15s
+      timeout: 10s
       retries: 10
-      start_period: 30s
+      start_period: 60s
 
   kafka-ui:
     image: provectuslabs/kafka-ui:latest
@@ -229,7 +329,7 @@ services:
     environment:
       KAFKA_CLUSTERS_0_NAME: pedidos360-cluster
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka-broker-1:9092,kafka-broker-2:9093,kafka-broker-3:9094
-      KAFKA_CLUSTERS_0_ZOOKEEPER: zookeeper:2181
+      KAFKA_CLUSTERS_0_ZOOKEEPER: zookeeper-1:2181,zookeeper-2:2181,zookeeper-3:2181
       DYNAMIC_CONFIG_ENABLED: 'true'
     networks:
       - pedidos360-network
@@ -241,12 +341,22 @@ volumes:
     name: pedidos360_prometheus_data
   grafana_data:
     name: pedidos360_grafana_data
-  rabbitmq_data:
-    name: pedidos360_rabbitmq_data
-  zookeeper_data:
-    name: pedidos360_zookeeper_data
-  zookeeper_logs:
-    name: pedidos360_zookeeper_logs
+  rabbitmq1_data:
+    name: pedidos360_rabbitmq1_data
+  rabbitmq2_data:
+    name: pedidos360_rabbitmq2_data
+  zookeeper1_data:
+    name: pedidos360_zookeeper1_data
+  zookeeper1_logs:
+    name: pedidos360_zookeeper1_logs
+  zookeeper2_data:
+    name: pedidos360_zookeeper2_data
+  zookeeper2_logs:
+    name: pedidos360_zookeeper2_logs
+  zookeeper3_data:
+    name: pedidos360_zookeeper3_data
+  zookeeper3_logs:
+    name: pedidos360_zookeeper3_logs
   kafka1_data:
     name: pedidos360_kafka1_data
   kafka2_data:
