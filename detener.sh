@@ -20,18 +20,23 @@ pkill -f "pedidos360-mensajeria" 2>/dev/null && echo "    Mensajeria detenido" |
 pkill -f "pedidos360-kafka-admin" 2>/dev/null && echo "    Kafka Admin detenido" || true
 pkill -f "pedidos360-streaming" 2>/dev/null && echo "    Kafka Streaming detenido" || true
 pkill -f "ng serve" 2>/dev/null && echo "    Frontend detenido" || true
+# Matar cualquier Java que haya quedado
+pkill -9 -f java 2>/dev/null || true
 sleep 2
 echo "    Procesos Java restantes: $(ps aux | grep java | grep -v grep | wc -l)"
 
-# --- 2. KAFKA UI ---
+# --- 2. KAFKA UI Y CONTENEDORES SUELTOS ---
 echo ""
-echo "[2/3] Deteniendo Kafka UI..."
+echo "[2/3] Deteniendo Kafka UI y limpiando contenedores..."
 docker rm -f kafka-ui-pedidos360 2>/dev/null && echo "    Kafka UI detenido" || true
+# Limpiar cualquier contenedor huerfano
+docker rm -f rabbitmq-pedidos360 2>/dev/null || true
+docker rm -f zookeeper-pedidos360 2>/dev/null || true
 
 # --- 3. DOCKER COMPOSE ---
 echo ""
 echo "[3/3] Deteniendo Docker Compose..."
-docker compose down
+docker compose down --remove-orphans
 echo "    Docker detenido"
 
 # --- LIMPIAR LOGS ---

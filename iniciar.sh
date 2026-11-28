@@ -29,11 +29,12 @@ echo "[1/8] Configurando SWAP..."
 if swapon --show | grep -q swapfile 2>/dev/null; then
     echo "    SWAP ya activa"
 else
-    sudo fallocate -l 4G /swapfile 2>/dev/null || true
+    sudo swapoff /swapfile 2>/dev/null || true
+    sudo fallocate -l 8G /swapfile 2>/dev/null || true
     sudo chmod 600 /swapfile 2>/dev/null || true
     sudo mkswap /swapfile 2>/dev/null || true
     sudo swapon /swapfile 2>/dev/null || true
-    echo "    SWAP activada (4GB)"
+    echo "    SWAP activada (8GB)"
 fi
 free -h | grep Swap
 
@@ -55,7 +56,7 @@ docker rm -f kafka-ui-pedidos360 2>/dev/null || true
 
 # Levantar Zookeeper ensemble (3 nodos)
 echo "    Levantando Zookeeper ensemble (3 nodos)..."
-docker compose up -d --no-deps zookeeper-1 zookeeper-2 zookeeper-3
+docker compose up -d --no-deps --remove-orphans zookeeper-1 zookeeper-2 zookeeper-3
 
 # Esperar que el ensemble esté listo
 echo "    Esperando Zookeeper ensemble (20s)..."
@@ -63,22 +64,22 @@ sleep 20
 
 # Levantar RabbitMQ nodo 1
 echo "    Levantando RabbitMQ nodo 1..."
-docker compose up -d --no-deps rabbitmq-1
+docker compose up -d --no-deps --remove-orphans rabbitmq-1
 echo "    Esperando RabbitMQ-1 (25s)..."
 sleep 25
 
 # Levantar RabbitMQ nodo 2 (depende de rabbitmq-1)
 echo "    Levantando RabbitMQ nodo 2..."
-docker compose up -d --no-deps rabbitmq-2
+docker compose up -d --no-deps --remove-orphans rabbitmq-2
 echo "    Esperando RabbitMQ-2 (15s)..."
 sleep 15
 
 # Levantar resto de infraestructura
-docker compose up -d --no-deps mysql prometheus grafana
+docker compose up -d --no-deps --remove-orphans mysql prometheus grafana
 
 # Levantar brokers Kafka
 echo "    Levantando Kafka brokers (3 nodos)..."
-docker compose up -d --no-deps kafka-broker-1 kafka-broker-2 kafka-broker-3
+docker compose up -d --no-deps --remove-orphans kafka-broker-1 kafka-broker-2 kafka-broker-3
 echo "    Docker OK"
 
 # --- 4. FORMAR CLUSTER RABBITMQ ---
@@ -97,6 +98,8 @@ docker exec rabbitmq-1 rabbitmqctl cluster_status 2>/dev/null | grep -E "Nodes|R
 # --- 5. KAFKA UI ---
 echo ""
 echo "[5/8] Levantando Kafka UI (puerto 8090)..."
+# Siempre borramos y recreamos para evitar conflictos de nombre
+docker rm -f kafka-ui-pedidos360 2>/dev/null || true
 docker run -d \
     --name kafka-ui-pedidos360 \
     --network pedidos360-network \
@@ -105,7 +108,7 @@ docker run -d \
     -e KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS="kafka-broker-1:9092,kafka-broker-2:9093,kafka-broker-3:9094" \
     -e KAFKA_CLUSTERS_0_ZOOKEEPER="zookeeper-1:2181,zookeeper-2:2181,zookeeper-3:2181" \
     -e DYNAMIC_CONFIG_ENABLED=true \
-    provectuslabs/kafka-ui:latest 2>/dev/null || echo "    Kafka UI ya estaba corriendo"
+    provectuslabs/kafka-ui:latest
 echo "    Kafka UI OK"
 
 # --- 6. TOPICOS KAFKA ---
