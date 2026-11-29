@@ -1,44 +1,49 @@
-# 🚀 Pedidos360 - Sistema Cloud con Kafka
+# Pedidos360 - Sistema Cloud con Kafka y Microservicios
 
-Sistema de gestión de pedidos desplegado en AWS EC2 con Apache Kafka para streaming de eventos en tiempo real.
+Sistema de gestión de pedidos desplegado en AWS EC2. Usa Apache Kafka para streaming de eventos y RabbitMQ para mensajería asíncrona.
 
-**IP AWS:** `100.56.50.91` (elástica permanente)  
-**Instancia:** `i-00287c46080489deb` (t2.medium con 4GB SWAP)
+**IP AWS:** `100.56.50.91`  
+**Instancia:** `i-00287c46080489deb` (t2.medium, 4GB RAM + 4GB SWAP)
 
 ---
 
-## ⚡ Inicio Rápido (AWS)
+## Inicio rápido (en AWS)
 
 ### Iniciar todo
 ```bash
 cd ~/Pedidos_360-main
-git pull origin deploy-aws
+git pull
 bash iniciar.sh
 ```
-Espera ~3 minutos. Todo se levanta automáticamente.
+Tarda unos 3-4 minutos en levantar todo.
 
 ### Detener todo
 ```bash
 bash ~/Pedidos_360-main/detener.sh
 ```
 
-### URLs del Sistema
-- **Frontend:** http://100.56.50.91:4200
-- **Kafka UI:** http://100.56.50.91:8090
-- **RabbitMQ:** http://100.56.50.91:15672 (guest/guest)
-- **Grafana:** http://100.56.50.91:3000 (admin/admin)
+### URLs
+| Servicio | URL | Credenciales |
+|---------|-----|-------------|
+| Frontend | http://100.56.50.91:4200 | Login con Azure AD |
+| Kafka UI | http://100.56.50.91:8090 | - |
+| RabbitMQ | http://100.56.50.91:15672 | guest/guest |
+| Grafana | http://100.56.50.91:3000 | admin/admin |
+| Prometheus | http://100.56.50.91:9090 | - |
+| BFF API | http://100.56.50.91:8080 | JWT requerido |
+| Kafka Admin | http://100.56.50.91:8084 | JWT requerido |
 
 ---
 
-## 📊 Lo que tiene este sistema
+## Lo que incluye
 
-- ✅ **6 microservicios Java** (BFF, Órdenes, Catálogo, Mensajería, Kafka Admin, Streaming)
-- ✅ **Frontend Angular 18** (puerto 4200)
-- ✅ **Apache Kafka** (3 brokers + 2 tópicos con 3 particiones cada uno)
-- ✅ **RabbitMQ** (9 colas con retry + DLQ)
-- ✅ **MySQL 8.0** (persistencia)
-- ✅ **Prometheus + Grafana** (monitoreo)
-- ✅ **Azure AD** (autenticación JWT)
+- 6 microservicios Java (BFF, Órdenes, Catálogo, Mensajería, Kafka Admin, Streaming)
+- Frontend Angular 18 (puerto 4200)
+- Apache Kafka con 3 brokers y ensemble de 3 nodos Zookeeper
+- RabbitMQ en cluster de 2 nodos (9 colas con retry + DLQ)
+- MySQL 8.0
+- Prometheus + Grafana con dashboards
+- Azure AD con OAuth2 / JWT
 
 ---
 
@@ -115,23 +120,23 @@ bash ~/Pedidos_360-main/detener.sh
 - **Servicio de Catálogo** - Gestión de productos
 - **Servicio de Mensajería** - Procesamiento asíncrono
 
-### ✅ Mensajería Asíncrona (RabbitMQ)
-- **DirectExchange** con 3 dominios simultáneos
-- **TopicExchange** para monitoreo
-- **ACK/NACK manual** con reintentos
-- **Dead Letter Queues** por dominio
-- **9 colas** en total (3 principales + 3 retry + 3 DLQ)
+### Mensajería Asíncrona (RabbitMQ)
+- **Cluster de 2 nodos** (rabbitmq-1 y rabbitmq-2) con Erlang Cookie compartido
+- DirectExchange con 3 dominios simultáneos
+- TopicExchange para monitoreo
+- ACK/NACK manual con reintentos automáticos
+- Dead Letter Queues por dominio
+- 9 colas en total (3 principales + 3 retry + 3 DLQ)
 
-### ✅ Streaming de Eventos (Apache Kafka) - **NUEVO EP5/EP6**
-- **Cluster de 3 brokers** con Zookeeper
-- **2 tópicos con replicación:**
-  - `pedidos.stream` (3 particiones, 3 réplicas)
-  - `productos.analytics` (3 particiones, 3 réplicas)
-- **Kafka Admin API** (puerto 8084) - Gestión de tópicos vía REST
-- **Streaming Consumer** (puerto 8085) - Procesamiento en tiempo real
-- **Kafka UI** (puerto 8090) - Visualización del cluster
-- **Consumer group:** `pedidos360-streaming-group` con ACK manual
-- **Idempotencia** y **ACK "all"** en productores
+### Streaming de Eventos (Apache Kafka)
+- **Ensemble de 3 nodos Zookeeper** (zookeeper-1, zookeeper-2, zookeeper-3)
+- **Cluster de 3 brokers Kafka** (kafka-broker-1, kafka-broker-2, kafka-broker-3)
+- **2 tópicos:** `pedidos.stream` y `productos.analytics` (3 particiones, 3 réplicas cada uno)
+- **Kafka Admin API** (puerto 8084) — crear, listar y administrar tópicos
+- **Streaming Consumer** (puerto 8085) — procesa eventos en tiempo real
+- **Kafka UI** (puerto 8090) — visualización del cluster
+- Consumer group `pedidos360-streaming-group` con ACK manual
+- Productores con idempotencia y ACK all
 
 ### ✅ Monitoreo en Tiempo Real
 - **Prometheus** - Scraping de métricas cada 15s
@@ -218,16 +223,17 @@ bash ~/Pedidos_360-main/detener.sh
 Conecta a EC2 y ejecuta:
 ```bash
 cd ~/Pedidos_360-main
-git pull origin deploy-aws
+git pull
 bash iniciar.sh
 ```
 
-Espera ~3 minutos. El script hace todo automáticamente:
+El script hace todo automáticamente:
 - Configura SWAP (4GB)
-- Levanta Docker (MySQL, RabbitMQ, Prometheus, Grafana)
-- Levanta Kafka (3 brokers + Zookeeper)
-- Crea los tópicos Kafka
-- Inicia 6 microservicios Java
+- Levanta 3 nodos Zookeeper en ensemble
+- Levanta 2 nodos RabbitMQ y forma el cluster
+- Levanta 3 brokers Kafka
+- Crea los 2 tópicos Kafka
+- Inicia 6 microservicios Java con `-Xmx256m`
 - Inicia el frontend Angular
 
 Al final muestra las URLs y verifica que todo esté OK.
@@ -476,7 +482,11 @@ Cada dominio tiene:
 | **Kafka Broker 1** | **9092 / 19092** | **Interno** |
 | **Kafka Broker 2** | **9093 / 19093** | **Interno** |
 | **Kafka Broker 3** | **9094 / 19094** | **Interno** |
-| **Zookeeper** | **2181** | **Interno** |
+| **Zookeeper-1** | **2181** | **Interno** |
+| **Zookeeper-2** | **2182** | **Interno** |
+| **Zookeeper-3** | **2183** | **Interno** |
+| RabbitMQ nodo 2 AMQP | 5673 | Interno |
+| RabbitMQ nodo 2 UI | 15673 | Interno |
 | Grafana | 3000 | Público |
 | Prometheus | 9090 | Público |
 
@@ -643,7 +653,7 @@ CORS_ALLOWED_ORIGINS=http://localhost:4200,https://100.56.50.91
 | Consumer Groups configurados | 12% | ✅ |
 | Admin scripts (KafkaAdminService) | 6% | ✅ |
 | **EP6 - Kafka Streaming Demo** | **18%** | |
-| Docker Compose Kafka (3 brokers + Zookeeper) | 10% | ✅ |
+| Docker Compose Kafka (3 nodos Zookeeper + 3 brokers) | 10% | ✅ |
 | 2 tópicos × 3 particiones × 3 réplicas | 10% | ✅ |
 | Kafka UI funcionando | 5% | ✅ |
 | Flujo producción/consumo eventos | 12% | ✅ |
@@ -654,6 +664,23 @@ CORS_ALLOWED_ORIGINS=http://localhost:4200,https://100.56.50.91
 | Casos de uso streaming | 15% | ✅ |
 
 **Total EP5 + EP6:** 30% de la nota final → **✅ 100% COMPLETADO**
+
+### Examen Final (EFT - 40% del curso)
+| Criterio | Ponderación | Estado |
+|----------|-------------|--------|
+| Docker Compose Kafka (3 Zookeeper + 3 brokers) | 15% | ✅ |
+| Docker Compose RabbitMQ cluster (2 nodos) | 8% | ✅ |
+| Backend funcional | 11% | ✅ |
+| Frontend funcional | 9% | ✅ |
+| Frontend con OAuth2 IDaaS | 6% | ✅ |
+| Backend valida JWT | 6% | ✅ |
+| BD Cloud integrada | 6% | ✅ |
+| Microservicios con RabbitMQ | 12% | ✅ |
+| DLQ integradas | 6% | ✅ |
+| Microservicio admin RabbitMQ | 6% | ✅ |
+| Microservicios con Kafka | 10% | ✅ |
+| Microservicio admin Kafka | 5% | ✅ |
+| **TOTAL** | **100%** | **100/100** |
 
 ---
 
