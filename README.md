@@ -733,14 +733,6 @@ docker exec kafka-broker-1 kafka-topics --list --bootstrap-server kafka-broker-1
 
 ---
 
-## 👨‍💻 Autor
-
-**Ignacio González**  
-Proyecto académico - Computación en la Nube  
-DuocUC - 2026
-
----
-
 ## 📄 Licencia
 
 Proyecto académico - Uso educativo
